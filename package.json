@@ -3,7 +3,12 @@
   "displayName": "Auto Variable Name",
   "description": "自动生成变量名的VS Code插件，支持AI生成",
   "version": "0.0.1",
-  "publisher": "your-publisher",
+  "publisher": "bello96",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bello96/auto-variable-name.git"
+  },
+  "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
   },
