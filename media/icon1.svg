@@ -1,0 +1,10 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M4 4H10V10H4V4Z" fill="#569CD6" stroke="#569CD6" stroke-width="1"/>
+  <path d="M14 4H20V10H14V4Z" fill="#4EC9B0" stroke="#4EC9B0" stroke-width="1"/>
+  <path d="M4 14H10V20H4V14Z" fill="#DCDCAA" stroke="#DCDCAA" stroke-width="1"/>
+  <path d="M14 14H20V20H14V14Z" fill="#CE9178" stroke="#CE9178" stroke-width="1"/>
+  <text x="7" y="8" font-family="monospace" font-size="5" fill="white" text-anchor="middle">x</text>
+  <text x="17" y="8" font-family="monospace" font-size="5" fill="white" text-anchor="middle">y</text>
+  <text x="7" y="18" font-family="monospace" font-size="5" fill="black" text-anchor="middle">n</text>
+  <text x="17" y="18" font-family="monospace" font-size="5" fill="white" text-anchor="middle">i</text>
+</svg>

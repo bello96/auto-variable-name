@@ -1,0 +1,7 @@
+.vscode-test/
+out/
+node_modules/
+.github/
+.gitignore
+**/*.map
+*.vsix
