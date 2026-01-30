@@ -29,10 +29,7 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage(async (data) => {
       switch (data.type) {
         case "generate":
-          await this._handleGenerate(data.description, data.style);
-          break;
-        case "insert":
-          await this._insertVariable(data.name);
+          await this._handleGenerate(data.description, data.style, data.model);
           break;
         case "copy":
           await vscode.env.clipboard.writeText(data.name);
@@ -40,6 +37,9 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
           break;
         case "getConfig":
           this._sendConfig();
+          break;
+        case "getModels":
+          await this._sendAvailableModels();
           break;
       }
     });
@@ -52,10 +52,32 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
       style: config.get<string>("namingStyle", "camelCase"),
       useAI: config.get<boolean>("useAI", true),
       count: config.get<number>("suggestionCount", 5),
+      aiModel: config.get<string>("aiModel", "gpt-4o"),
     });
   }
 
-  private async _handleGenerate(description: string, style: string) {
+  private async _sendAvailableModels() {
+    try {
+      const allModels = await vscode.lm.selectChatModels();
+      const modelIds = allModels.map((m) => m.id);
+      this._view?.webview.postMessage({
+        type: "models",
+        models: modelIds,
+      });
+    } catch (e) {
+      this._view?.webview.postMessage({
+        type: "models",
+        models: [],
+        error: "无法获取可用的 AI 模型",
+      });
+    }
+  }
+
+  private async _handleGenerate(
+    description: string,
+    style: string,
+    model?: string,
+  ) {
     if (!description.trim()) {
       vscode.window.showWarningMessage("请输入变量描述");
       return;
@@ -64,6 +86,7 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
     const config = vscode.workspace.getConfiguration("autoVariableName");
     const useAI = config.get<boolean>("useAI", true);
     const count = config.get<number>("suggestionCount", 5);
+    const aiModel = model || config.get<string>("aiModel", "gpt-4o");
 
     // 显示加载状态
     this._view?.webview.postMessage({ type: "loading", loading: true });
@@ -73,6 +96,7 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
         style: style as NamingStyle,
         count,
         useAI,
+        aiModel,
       });
 
       this._view?.webview.postMessage({
@@ -85,22 +109,11 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private async _insertVariable(name: string) {
-    const editor = vscode.window.activeTextEditor;
-    if (editor) {
-      await editor.edit((editBuilder) => {
-        editBuilder.insert(editor.selection.active, name);
-      });
-      vscode.window.showInformationMessage(`已插入: ${name}`);
-    } else {
-      await vscode.env.clipboard.writeText(name);
-      vscode.window.showInformationMessage(
-        `没有打开的编辑器，已复制到剪贴板: ${name}`,
-      );
-    }
-  }
-
   private _getHtmlForWebview(webview: vscode.Webview): string {
+    const noDataUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this._extensionUri, "media", "no-data.svg"),
+    );
+
     return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -271,6 +284,12 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
             font-size: 12px;
         }
         
+        .empty-img {
+            width: 50px;
+            height: 50px;
+            opacity: 0.4;
+        }
+        
         .tip {
             font-size: 11px;
             color: var(--vscode-descriptionForeground);
@@ -279,13 +298,41 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
         
         .style-select {
             display: flex;
-            gap: 8px;
+            gap: 4px;
             align-items: center;
         }
         
         .style-select label {
-            font-size: 12px;
+            font-size: 11px;
+            color: var(--vscode-descriptionForeground);
             white-space: nowrap;
+        }
+        
+        .style-select select {
+            padding: 2px 6px;
+            font-size: 11px;
+            border-radius: 4px;
+            border: 1px solid var(--vscode-dropdown-border, var(--vscode-input-border, transparent));
+            background-color: var(--vscode-dropdown-background, var(--vscode-input-background));
+            color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
+            cursor: pointer;
+            min-width: 0;
+        }
+        
+        .style-select select:hover {
+            background-color: var(--vscode-list-hoverBackground);
+        }
+        
+        .style-select select:focus {
+            outline: 1px solid var(--vscode-focusBorder);
+            outline-offset: -1px;
+        }
+        
+        .select-row {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
         }
         
         .history {
@@ -310,34 +357,40 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
 <body>
     <div class="container">
         <div class="section">
-            <div class="section-title">输入描述</div>
+            <div class="section-title">描述</div>
             <div class="input-group">
                 <input 
                     type="text" 
                     id="descInput" 
-                    placeholder="例如：获取用户名、查询学生信息..."
+                    placeholder="输入变量描述，按 Enter 键"
                     autofocus
                 />
-                <div class="style-select">
-                    <label for="styleSelect">风格:</label>
-                    <select id="styleSelect">
-                        <option value="camelCase">camelCase (驼峰)</option>
-                        <option value="PascalCase">PascalCase (帕斯卡)</option>
-                        <option value="snake_case">snake_case (蛇形)</option>
-                        <option value="kebab-case">kebab-case (短横线)</option>
-                        <option value="UPPER_CASE">UPPER_CASE (常量)</option>
-                    </select>
+                <div class="select-row">
+                    <div class="style-select">
+                        <label for="styleSelect">风格</label>
+                        <select id="styleSelect">
+                            <option value="camelCase">camelCase (驼峰)</option>
+                            <option value="PascalCase">PascalCase (帕斯卡)</option>
+                            <option value="snake_case">snake_case (蛇形)</option>
+                            <option value="kebab-case">kebab-case (短横线)</option>
+                            <option value="UPPER_CASE">UPPER_CASE (常量)</option>
+                        </select>
+                    </div>
+                    <div class="style-select">
+                        <label for="modelSelect">模型</label>
+                        <select id="modelSelect">
+                            <option value="gpt-4o">gpt-4o</option>
+                        </select>
+                    </div>
                 </div>
-                <button id="generateBtn">🚀 生成变量名</button>
             </div>
-            <div class="tip">按 Enter 快速生成，点击变量名可插入到编辑器</div>
         </div>
         
         <div class="section">
-            <div class="section-title">生成结果</div>
+            <div class="section-title">结果</div>
             <div id="resultsContainer">
                 <div class="empty-state">
-                    输入描述后点击生成按钮<br>或按 Enter 键
+                    <img src="${noDataUri}" alt="暂无数据" class="empty-img" />
                 </div>
             </div>
         </div>
@@ -353,7 +406,7 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
         
         const descInput = document.getElementById('descInput');
         const styleSelect = document.getElementById('styleSelect');
-        const generateBtn = document.getElementById('generateBtn');
+        const modelSelect = document.getElementById('modelSelect');
         const resultsContainer = document.getElementById('resultsContainer');
         const historySection = document.getElementById('historySection');
         const historyContainer = document.getElementById('historyContainer');
@@ -362,6 +415,7 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
         
         // 请求配置
         vscode.postMessage({ type: 'getConfig' });
+        vscode.postMessage({ type: 'getModels' });
         
         // 回车生成
         descInput.addEventListener('keypress', (e) => {
@@ -370,9 +424,6 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
             }
         });
         
-        // 点击生成按钮
-        generateBtn.addEventListener('click', generate);
-        
         function generate() {
             const description = descInput.value.trim();
             if (!description) return;
@@ -380,7 +431,8 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
             vscode.postMessage({
                 type: 'generate',
                 description: description,
-                style: styleSelect.value
+                style: styleSelect.value,
+                model: modelSelect.value
             });
             
             // 添加到历史
@@ -424,6 +476,27 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
             switch (message.type) {
                 case 'config':
                     styleSelect.value = message.style;
+                    if (message.aiModel) {
+                        // 确保模型选项存在
+                        let optionExists = false;
+                        for (let i = 0; i < modelSelect.options.length; i++) {
+                            if (modelSelect.options[i].value === message.aiModel) {
+                                optionExists = true;
+                                break;
+                            }
+                        }
+                        if (!optionExists) {
+                            const option = document.createElement('option');
+                            option.value = message.aiModel;
+                            option.textContent = message.aiModel;
+                            modelSelect.appendChild(option);
+                        }
+                        modelSelect.value = message.aiModel;
+                    }
+                    break;
+                    
+                case 'models':
+                    updateModelOptions(message.models, message.error);
                     break;
                     
                 case 'loading':
@@ -443,28 +516,45 @@ export class VariableNameViewProvider implements vscode.WebviewViewProvider {
             }
         });
         
+        function updateModelOptions(models, error) {
+            if (error || !models || models.length === 0) {
+                // 保留默认选项
+                return;
+            }
+            
+            const currentValue = modelSelect.value;
+            modelSelect.innerHTML = '';
+            
+            models.forEach(model => {
+                const option = document.createElement('option');
+                option.value = model;
+                option.textContent = model;
+                modelSelect.appendChild(option);
+            });
+            
+            // 尝试恢复之前的选择
+            if (models.includes(currentValue)) {
+                modelSelect.value = currentValue;
+            }
+        }
+        
         function displayResults(names) {
             if (!names || names.length === 0) {
-                resultsContainer.innerHTML = '<div class="empty-state">未生成任何结果，请尝试其他描述</div>';
+                resultsContainer.innerHTML = '<div class="empty-state"><img src="${noDataUri}" alt="暂无数据" class="empty-img" /></div>';
                 return;
             }
             
             resultsContainer.innerHTML = '<div class="results">' + 
                 names.map(name => \`
-                    <div class="result-item" onclick="insertName('\${escapeHtml(name)}')">
+                    <div class="result-item" onclick="copyName('\${escapeHtml(name)}')">
                         <span class="result-name">\${escapeHtml(name)}</span>
                         <div class="result-actions">
-                            <button class="action-btn secondary" onclick="event.stopPropagation(); copyName('\${escapeHtml(name)}')">复制</button>
-                            <button class="action-btn" onclick="event.stopPropagation(); insertName('\${escapeHtml(name)}')">插入</button>
+                            <button class="action-btn" onclick="event.stopPropagation(); copyName('\${escapeHtml(name)}')">复制</button>
                         </div>
                     </div>
                 \`).join('') +
             '</div>';
         }
-        
-        window.insertName = function(name) {
-            vscode.postMessage({ type: 'insert', name: name });
-        };
         
         window.copyName = function(name) {
             vscode.postMessage({ type: 'copy', name: name });

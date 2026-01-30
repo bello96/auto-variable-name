@@ -1,8 +1,8 @@
 {
   "name": "auto-variable-name",
-  "displayName": "Auto Variable Name",
-  "description": "自动生成变量名的VS Code插件，支持AI生成",
-  "version": "0.0.1",
+  "displayName": "自动生成变量名",
+  "description": "输入中文描述，AI 自动生成英文变量名，支持多种命名风格",
+  "version": "0.0.2",
   "publisher": "bello96",
   "repository": {
     "type": "git",
@@ -32,7 +32,7 @@
         {
           "type": "webview",
           "id": "autoVariableName.mainView",
-          "name": "变量名生成"
+          "name": ""
         }
       ]
     },
@@ -49,8 +49,13 @@
       }
     ],
     "configuration": {
-      "title": "Auto Variable Name",
+      "title": "自动生成变量名",
       "properties": {
+        "autoVariableName.aiModel": {
+          "type": "string",
+          "default": "gpt-4o",
+          "description": "AI 模型选择"
+        },
         "autoVariableName.namingStyle": {
           "type": "string",
           "default": "camelCase",
@@ -84,7 +89,8 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
-    "test": "node ./out/test/runTest.js"
+    "test": "node ./out/test/runTest.js",
+    "package": "vsce package && node scripts/move-vsix.js"
   },
   "devDependencies": {
     "@types/vscode": "^1.85.0",

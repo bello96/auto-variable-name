@@ -11,6 +11,7 @@ export interface GeneratorOptions {
   style: NamingStyle;
   count: number;
   useAI: boolean;
+  aiModel?: string;
 }
 
 // 常用的中英文词汇映射
@@ -128,7 +129,7 @@ export class VariableNameGenerator {
     description: string,
     options: GeneratorOptions,
   ): Promise<string[]> {
-    const { style, count, useAI } = options;
+    const { style, count, useAI, aiModel } = options;
 
     // 基础变量名生成
     const baseNames = this.generateBasicNames(description);
@@ -137,7 +138,7 @@ export class VariableNameGenerator {
     let aiNames: string[] = [];
     if (useAI) {
       try {
-        aiNames = await this.generateWithAI(description, style, count);
+        aiNames = await this.generateWithAI(description, style, count, aiModel);
       } catch (e) {
         console.log("AI生成失败，使用基础生成器", e);
       }
@@ -160,17 +161,29 @@ export class VariableNameGenerator {
     description: string,
     style: NamingStyle,
     count: number,
+    aiModel?: string,
   ): Promise<string[]> {
-    // 检查是否有可用的语言模型
-    const models = await vscode.lm.selectChatModels({ family: "gpt-4o" });
+    // 首先尝试使用指定的模型
+    const modelFamily = aiModel || "gpt-4o";
+    let models = await vscode.lm.selectChatModels({ family: modelFamily });
 
     if (models.length === 0) {
-      // 尝试其他模型
+      // 尝试通过id匹配
       const allModels = await vscode.lm.selectChatModels();
-      if (allModels.length === 0) {
-        throw new Error("没有可用的AI模型");
+      models = allModels.filter(
+        (m) => m.id.includes(modelFamily) || m.family === modelFamily,
+      );
+
+      if (models.length === 0 && allModels.length > 0) {
+        // 使用任意可用模型
+        models = [allModels[0]];
       }
-      return this.callAI(allModels[0], description, style, count);
+    }
+
+    if (models.length === 0) {
+      throw new Error(
+        "没有可用的AI模型，请确保已安装 GitHub Copilot 等 AI 扩展",
+      );
     }
 
     return this.callAI(models[0], description, style, count);
